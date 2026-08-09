@@ -22,7 +22,10 @@ object FileTailerSpec extends Properties {
     IO.blocking(JFiles.createTempDirectory("watchroo-tailer-")).flatMap { dir =>
       use(dir).guarantee(
         IO.blocking {
-          JFiles.list(dir).forEach(p => JFiles.deleteIfExists(p))
+          JFiles.list(dir).forEach { p =>
+            val _ = JFiles.deleteIfExists(p)
+            ()
+          }
           val _ = JFiles.deleteIfExists(dir)
         }.voidError
       )
