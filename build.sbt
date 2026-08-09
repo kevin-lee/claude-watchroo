@@ -1,12 +1,17 @@
-ThisBuild / organization := "io.kevinlee"
-ThisBuild / scalaVersion := "3.8.4"
-ThisBuild / version      := "0.1.0-SNAPSHOT"
+ThisBuild / organization  := "io.kevinlee"
+ThisBuild / scalaVersion  := "3.8.4"
 ThisBuild / scalacOptions := List("-deprecation", "-feature", "-unchecked", "-Wunused:all")
 
 lazy val root = (project in file("."))
+  .enablePlugins(DevOopsGitHubReleasePlugin)
   .settings(
     name           := "claude-watchroo",
     publish / skip := true,
+    /* GitHub Release { */
+    devOopsPackagedArtifacts := List(
+      "modules/claude-watchroo-tui/target/scala-*/claude-watchroo-tui-*"
+    ),
+    /* } GitHub Release */
   )
   .aggregate(core, tui)
 
