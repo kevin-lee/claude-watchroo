@@ -5,6 +5,9 @@ project/boot/
 project/plugins/project/
 generated-docs*/
 
+# sbt-devoops release staging dir (devOopsCiDir)
+ci/
+
 .history
 .cache
 .lib/

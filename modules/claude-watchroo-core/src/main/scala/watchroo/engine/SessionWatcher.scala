@@ -1,0 +1,132 @@
+package watchroo.engine
+
+import cats.effect.kernel.Async
+import cats.syntax.all.*
+import effectie.core.Fx
+import fs2.Stream
+import watchroo.data.*
+import watchroo.domain.*
+
+import java.time.Instant
+import scala.collection.immutable.VectorMap
+
+final case class SubagentView(id: AgentId, meta: SubagentMeta, totals: TokenUsage, active: Boolean)
+
+final case class SessionView(
+  meta: LiveSessionMeta,
+  stats: SessionStats,
+  activity: ActivityStatus,
+  windowSize: Long,
+  subagents: List[SubagentView],
+  endedAt: Option[Instant]
+) {
+  def contextPct: Double =
+    stats.lastUsage.fold(0.0)(u => u.contextEstimate.toDouble / windowSize.toDouble)
+}
+
+final case class SessionUpdate(sessionId: SessionId, view: SessionView)
+
+final case class DashboardSnapshot(
+  sessions: List[SessionView],
+  generatedAt: Instant,
+  totalParseErrors: Long,
+  diagnostics: Vector[Diagnostic]
+)
+
+object DashboardSnapshot {
+  def empty(at: Instant): DashboardSnapshot = DashboardSnapshot(List.empty, at, 0L, Vector.empty)
+}
+
+object SessionWatcher {
+  private val SubagentScanEveryNTicks = 4L
+
+  final private case class AgentState(meta: SubagentMeta, tail: TailState, stats: SessionStats)
+
+  final private case class WState(
+    tick: Long,
+    tail: TailState,
+    stats: SessionStats,
+    maxObserved: Long,
+    agents: VectorMap[AgentId, AgentState]
+  )
+
+  private object WState {
+    val initial: WState = WState(0L, TailState.initial, SessionStats.empty, 0L, VectorMap.empty)
+  }
+
+  def stream[F[_]: Fx: Async](
+    cfg: EngineConfig,
+    meta: LiveSessionMeta,
+    isAlive: Pid => F[Boolean]
+  ): Stream[F, SessionUpdate] =
+    Stream
+      .awakeEvery[F](cfg.tailInterval)
+      .evalMapAccumulate(WState.initial)((st, _) => tick(cfg, meta, isAlive, st))
+      .map { case (_, update) => update }
+
+  private def foldLines(stats: SessionStats, lines: List[String]): SessionStats =
+    lines.foldLeft(stats) { (acc, line) =>
+      if (line.isBlank) acc
+      else
+        TranscriptCodec.decodeLine(line) match {
+          case Right(record) => StatsFold.step(acc, record)
+          case Left(_) => StatsFold.withParseError(acc)
+        }
+    }
+
+  private def tick[F[_]: Fx: Async](
+    cfg: EngineConfig,
+    meta: LiveSessionMeta,
+    isAlive: Pid => F[Boolean],
+    st: WState
+  ): F[(WState, SessionUpdate)] =
+    for {
+      stepped <- FileTailer.step(meta.transcriptPath, st.tail)
+      (tail2, stats2) = stepped match {
+                          case (tail, TailEvent.Lines(lines)) => (tail, foldLines(st.stats, lines))
+                          case (tail, TailEvent.Truncated) => (tail, SessionStats.empty)
+                          case (tail, TailEvent.Missing) => (tail, st.stats)
+                        }
+      agents2 <-
+        if (st.tick % SubagentScanEveryNTicks == 0L) refreshAgents(meta, st.agents)
+        else st.agents.pure[F]
+      alive   <- isAlive(meta.pid)
+      maxObserved    = math.max(st.maxObserved, stats2.lastUsage.map(_.contextEstimate).getOrElse(0L))
+      windowSize     = StatsFold.windowSizeFor(stats2.lastModel, maxObserved, cfg.contextWindowOverrides)
+      activityStatus = StatsFold.activity(stats2, alive)
+      subagentViews  = agents2.toList.map {
+                         case (id, agent) =>
+                           SubagentView(
+                             id = id,
+                             meta = agent.meta,
+                             totals = agent.stats.totals,
+                             active = agent.meta.toolUseId.exists(t => stats2.pendingTools.contains(ToolUseId(t)))
+                           )
+                       }
+      view           = SessionView(meta, stats2, activityStatus, windowSize, subagentViews, endedAt = None)
+    } yield (WState(st.tick + 1L, tail2, stats2, maxObserved, agents2), SessionUpdate(meta.sessionId, view))
+
+  private def refreshAgents[F[_]: Fx: Async](
+    meta: LiveSessionMeta,
+    agents: VectorMap[AgentId, AgentState]
+  ): F[VectorMap[AgentId, AgentState]] =
+    for {
+      scanned <- SubagentScanner.scan(meta.sessionDir)
+      (metas, _) = scanned
+      withNew    = metas.foldLeft(agents) {
+                     case (acc, (id, agentMeta)) =>
+                       if (acc.contains(id)) acc
+                       else acc.updated(id, AgentState(agentMeta, TailState.initial, SessionStats.empty))
+                   }
+      refreshed <- withNew.toList.traverse {
+                     case (id, agent) =>
+                       val transcript = meta.sessionDir / "subagents" / s"agent-${id.value}.jsonl"
+                       FileTailer.step(transcript, agent.tail).map {
+                         case (tail, TailEvent.Lines(lines)) =>
+                           id -> agent.copy(tail = tail, stats = foldLines(agent.stats, lines))
+                         case (tail, TailEvent.Truncated) => id -> agent.copy(tail = tail, stats = SessionStats.empty)
+                         case (tail, TailEvent.Missing) => id   -> agent.copy(tail = tail)
+                       }
+                   }
+    } yield VectorMap.from(refreshed)
+}
