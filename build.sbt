@@ -1,3 +1,5 @@
+import scala.scalanative.build.*
+
 ThisBuild / organization  := "io.kevinlee"
 ThisBuild / scalaVersion  := "3.8.4"
 ThisBuild / scalacOptions := List("-deprecation", "-feature", "-unchecked", "-Wunused:all")
@@ -47,10 +49,14 @@ lazy val core = (project in file("modules/claude-watchroo-core"))
 
 lazy val tui = (project in file("modules/claude-watchroo-tui"))
   .enablePlugins(ScalaNativePlugin)
+  .enablePlugins(BuildInfoPlugin)
   .dependsOn(core)
   .settings(
     name           := "claude-watchroo-tui",
     publish / skip := true,
+    buildInfoKeys    := List[BuildInfoKey](name, version, scalaVersion, sbtVersion),
+    buildInfoObject  := "WatchrooInfo",
+    buildInfoPackage := "watchroo.info",
     libraryDependencies ++= List(
       "xyz.matthieucourt" %%% "layoutz"                % "0.8.0",
       "com.monovore"      %%% "decline"                % "2.6.2",
@@ -58,4 +64,12 @@ lazy val tui = (project in file("modules/claude-watchroo-tui"))
       "io.kevinlee"       %%% "extras-render"          % "0.56.0",
       "io.kevinlee"       %%% "refined4s-extras-render" % "1.20.0",
     ),
+    nativeConfig ~= { c =>
+      c.withBaseName("claude-watchroo-tui")
+        .withMode(Mode.releaseFast)
+        .withLTO(LTO.none)
+        .withGC(GC.immix)
+        .withMultithreading(true)
+    },
+    Compile / mainClass := Some("watchroo.tui.Main"),
   )

@@ -160,6 +160,16 @@ jobs:
           echo "mv ${NATIVE_BIN_DIR}${{ env.NATIVE_BIN_NAME }} ${NATIVE_BIN_DIR}${APP_BIN_NAME}"
           mv "${NATIVE_BIN_DIR}${{ env.NATIVE_BIN_NAME }}" "${NATIVE_BIN_DIR}${APP_BIN_NAME}"
 
+          (
+            cd "${NATIVE_BIN_DIR}"
+            if command -v sha256sum > /dev/null 2>&1; then
+              sha256sum "${APP_BIN_NAME}" > "${APP_BIN_NAME}.sha256"
+            else
+              shasum -a 256 "${APP_BIN_NAME}" > "${APP_BIN_NAME}.sha256"
+            fi
+            cat "${APP_BIN_NAME}.sha256"
+          )
+
           echo "ls -lGh ${NATIVE_BIN_DIR}"
           ls -lGh "${NATIVE_BIN_DIR}"
 

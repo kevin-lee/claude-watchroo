@@ -16,7 +16,7 @@ object Main
     extends CommandIOApp(
       name = "watchroo",
       header = "Live TUI monitor for local Claude Code sessions (reads ~/.claude, never writes to it)",
-      version = "0.1.0"
+      version = watchroo.info.WatchrooInfo.version
     ) {
 
   private val claudeDirOpt: Opts[Option[Path]] =

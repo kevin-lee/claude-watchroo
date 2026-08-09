@@ -23,7 +23,19 @@ Token numbers are derived live by tailing the append-only transcript JSONL files
 sbt tui/nativeLink
 ```
 
-The binary lands at `modules/claude-watchroo-tui/target/scala-3.8.4/claude-watchroo-tui` (~17 MB). Copy or symlink it anywhere as `watchroo`.
+The binary lands at `modules/claude-watchroo-tui/target/scala-3.8.4/claude-watchroo-tui` (a `releaseFast` build, roughly 15 MB on macOS arm64 - the exact size varies by platform). Copy or symlink it anywhere as `watchroo`.
+
+For a faster edit-link loop during development, build unoptimised instead:
+
+```
+sbt 'set tui/nativeConfig ~= (_.withMode(scala.scalanative.build.Mode.debug))' tui/nativeLink
+```
+
+## Download a release
+
+Each [GitHub release](https://github.com/kevin-lee/claude-watchroo/releases) ships per-OS binaries named `claude-watchroo-tui-<os-suffix>`, each with a `.sha256` file next to it. To verify a download, put both files in the same directory and run `sha256sum -c claude-watchroo-tui-<suffix>.sha256` (Linux) or `shasum -a 256 -c claude-watchroo-tui-<suffix>.sha256` (macOS).
+
+On macOS, a binary downloaded in a browser carries the `com.apple.quarantine` attribute and refuses to start ("cannot be opened because the developer cannot be verified"). Clear it with `xattr -d com.apple.quarantine ./claude-watchroo-tui-<suffix>`. Downloads made with `curl` or `wget` do not set the attribute.
 
 ## Run
 
