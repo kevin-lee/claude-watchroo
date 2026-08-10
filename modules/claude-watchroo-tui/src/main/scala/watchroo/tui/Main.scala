@@ -3,7 +3,7 @@ package watchroo.tui
 import cats.data.ValidatedNel
 import cats.effect.{ExitCode, IO}
 import cats.syntax.all.*
-import com.monovore.decline.Opts
+import com.monovore.decline.{Opts, Visibility}
 import com.monovore.decline.effect.CommandIOApp
 import effectie.instances.ce3.fx.given
 import fs2.io.file.{Files, Path}
@@ -34,6 +34,15 @@ object Main
   private val staleSecondsOpt: Opts[Int] =
     Opts.option[Int]("stale-seconds", "seconds of inactivity before a waiting session renders as idle").withDefault(300)
 
+  private val debugTimingOpt: Opts[Boolean] =
+    Opts
+      .flag(
+        "debug-timing",
+        "emit one watchroo-timing line per measured engine stage to stderr",
+        visibility = Visibility.Partial
+      )
+      .orFalse
+
   private val contextWindowOpt: Opts[Map[String, Long]] =
     Opts
       .options[String]("context-window", "context window override by model prefix, e.g. claude-fable-5=1000000")
@@ -53,14 +62,15 @@ object Main
     }
 
   override def main: Opts[IO[ExitCode]] =
-    (claudeDirOpt, tailIntervalOpt, registryIntervalOpt, staleSecondsOpt, contextWindowOpt).mapN(run)
+    (claudeDirOpt, tailIntervalOpt, registryIntervalOpt, staleSecondsOpt, contextWindowOpt, debugTimingOpt).mapN(run)
 
   private def run(
     claudeDir: Option[Path],
     tailIntervalMs: Int,
     registryIntervalMs: Int,
     staleSeconds: Int,
-    contextWindowOverrides: Map[String, Long]
+    contextWindowOverrides: Map[String, Long],
+    debugTiming: Boolean
   ): IO[ExitCode] =
     for {
       env <- IO(sys.env)
@@ -74,7 +84,8 @@ object Main
             tailInterval = tailIntervalMs.millis,
             registryInterval = registryIntervalMs.millis,
             staleSeconds = staleSeconds,
-            contextWindowOverrides = contextWindowOverrides
+            contextWindowOverrides = contextWindowOverrides,
+            timing = debugTiming
           )
           terminalSize.flatMap {
             case (rows, cols) =>

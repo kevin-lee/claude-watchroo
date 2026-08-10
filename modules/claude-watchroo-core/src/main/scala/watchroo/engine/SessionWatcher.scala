@@ -54,15 +54,17 @@ object SessionWatcher {
     val initial: WState = WState(0L, TailState.initial, SessionStats.empty, 0L, VectorMap.empty)
   }
 
-  def stream[F[_]: Fx: Async](
+  def stream[F[*]: {Fx, Async}](
     cfg: EngineConfig,
     meta: LiveSessionMeta,
     isAlive: Pid => F[Boolean]
-  ): Stream[F, SessionUpdate] =
+  ): Stream[F, SessionUpdate] = {
+    val timing = new Timing[F](cfg.timing)
     Stream
       .awakeEvery[F](cfg.tailInterval)
-      .evalMapAccumulate(WState.initial)((st, _) => tick(cfg, meta, isAlive, st))
+      .evalMapAccumulate(WState.initial)((st, _) => timing.time("session.tick")(tick(cfg, meta, isAlive, timing, st)))
       .map { case (_, update) => update }
+  }
 
   private def foldLines(stats: SessionStats, lines: List[String]): SessionStats =
     lines.foldLeft(stats) { (acc, line) =>
@@ -74,21 +76,23 @@ object SessionWatcher {
         }
     }
 
-  private def tick[F[_]: Fx: Async](
+  private def tick[F[*]: {Fx, Async}](
     cfg: EngineConfig,
     meta: LiveSessionMeta,
     isAlive: Pid => F[Boolean],
+    timing: Timing[F],
     st: WState
   ): F[(WState, SessionUpdate)] =
     for {
-      stepped <- FileTailer.step(meta.transcriptPath, st.tail)
+      stepped <- timing.time("session.tail")(FileTailer.step(meta.transcriptPath, st.tail))
       (tail2, stats2) = stepped match {
                           case (tail, TailEvent.Lines(lines)) => (tail, foldLines(st.stats, lines))
                           case (tail, TailEvent.Truncated) => (tail, SessionStats.empty)
                           case (tail, TailEvent.Missing) => (tail, st.stats)
                         }
       agents2 <-
-        if (st.tick % SubagentScanEveryNTicks == 0L) refreshAgents(meta, st.agents)
+        if (st.tick % SubagentScanEveryNTicks == 0L)
+          timing.time("session.refreshAgents")(refreshAgents(meta, timing, st.agents))
         else st.agents.pure[F]
       alive   <- isAlive(meta.pid)
       maxObserved    = math.max(st.maxObserved, stats2.lastUsage.map(_.contextEstimate).getOrElse(0L))
@@ -106,18 +110,27 @@ object SessionWatcher {
       view           = SessionView(meta, stats2, activityStatus, windowSize, subagentViews, endedAt = None)
     } yield (WState(st.tick + 1L, tail2, stats2, maxObserved, agents2), SessionUpdate(meta.sessionId, view))
 
-  private def refreshAgents[F[_]: Fx: Async](
+  /** Pure merge of scanned metas into the known-agent map: existing ids keep their state untouched, new ids are
+    * appended in scan order. Extracted for property testing.
+    */
+  private[engine] def mergeNew[M, A](agents: VectorMap[AgentId, A], metas: List[(AgentId, M)])(
+    init: M => A
+  ): VectorMap[AgentId, A] =
+    metas.foldLeft(agents) {
+      case (acc, (id, meta)) =>
+        if (acc.contains(id)) acc
+        else acc.updated(id, init(meta))
+    }
+
+  private def refreshAgents[F[*]: {Fx, Async}](
     meta: LiveSessionMeta,
+    timing: Timing[F],
     agents: VectorMap[AgentId, AgentState]
   ): F[VectorMap[AgentId, AgentState]] =
     for {
-      scanned <- SubagentScanner.scan(meta.sessionDir)
+      scanned <- timing.time("session.scanAgents")(SubagentScanner.scan(meta.sessionDir, agents.keySet))
       (metas, _) = scanned
-      withNew    = metas.foldLeft(agents) {
-                     case (acc, (id, agentMeta)) =>
-                       if (acc.contains(id)) acc
-                       else acc.updated(id, AgentState(agentMeta, TailState.initial, SessionStats.empty))
-                   }
+      withNew    = mergeNew(agents, metas)(agentMeta => AgentState(agentMeta, TailState.initial, SessionStats.empty))
       refreshed <- withNew.toList.traverse {
                      case (id, agent) =>
                        val transcript = meta.sessionDir / "subagents" / s"agent-${id.value}.jsonl"

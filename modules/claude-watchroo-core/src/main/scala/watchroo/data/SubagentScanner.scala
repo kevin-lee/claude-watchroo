@@ -11,9 +11,17 @@ object SubagentScanner {
   private val MetaPrefix = "agent-"
   private val MetaSuffix = ".meta.json"
 
+  private def agentIdOf(path: Path): AgentId =
+    AgentId(path.fileName.toString.stripPrefix(MetaPrefix).stripSuffix(MetaSuffix))
+
   /** Lists `<sessionDir>/subagents/agent-*.meta.json` (read-only); a missing directory simply yields no subagents.
+    * Meta files are written once and never change, so ids in `knownIds` are skipped before any read or decode and
+    * only newly-seen agents are returned.
     */
-  def scan[F[_]: Fx: Async](sessionDir: Path): F[(List[(AgentId, SubagentMeta)], List[Diagnostic])] = {
+  def scan[F[*]: {Fx, Async}](
+    sessionDir: Path,
+    knownIds: Set[AgentId]
+  ): F[(List[(AgentId, SubagentMeta)], List[Diagnostic])] = {
     val files = Files.forAsync[F]
     val dir   = sessionDir / "subagents"
     files.exists(dir).flatMap {
@@ -23,7 +31,7 @@ object SubagentScanner {
           .list(dir)
           .filter { path =>
             val name = path.fileName.toString
-            name.startsWith(MetaPrefix) && name.endsWith(MetaSuffix)
+            name.startsWith(MetaPrefix) && name.endsWith(MetaSuffix) && !knownIds.contains(agentIdOf(path))
           }
           .evalMap(path => files.readUtf8(path).compile.string.attempt.map(path -> _))
           .compile
@@ -32,7 +40,7 @@ object SubagentScanner {
             raws
               .traverse {
                 case (path, contentOrError) =>
-                  val agentId = AgentId(path.fileName.toString.stripPrefix(MetaPrefix).stripSuffix(MetaSuffix))
+                  val agentId = agentIdOf(path)
                   contentOrError
                     .left
                     .map(err => Option(err.getMessage).getOrElse(err.getClass.getName))
