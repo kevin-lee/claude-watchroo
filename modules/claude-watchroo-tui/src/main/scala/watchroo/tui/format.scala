@@ -1,5 +1,6 @@
 package watchroo.tui
 
+import watchroo.data.ClaudePaths
 import watchroo.domain.TokenUsage
 
 import java.time.{Duration, Instant}
@@ -51,6 +52,29 @@ object format {
         .find(_.length <= budget)
       shortened.getOrElse("…" + path.takeRight(math.max(1, budget - 1)))
     }
+
+  /** Length-preserving partial mask: the first 8 characters stay visible, after that only `-` survives and every other
+    * character becomes `*`.
+    */
+  def maskSessionId(value: String): String =
+    value.zipWithIndex.map { case (c, i) => if (i < 8 || c == '-') c else '*' }.mkString
+
+  /** Replaces every occurrence of the home directory and of its slugified form (per the `~/.claude/projects` dir
+    * naming) with `~`.
+    */
+  def redactHome(text: String, home: Option[String]): String =
+    home.filter(_.length > 1).fold(text) { h =>
+      text.replace(h, "~").replace(ClaudePaths.slugify(h).value, "~")
+    }
+
+  /** Path collapsed to its first and last segments: `~/…/claude-watchroo`. Paths with at most two segments are returned
+    * unchanged.
+    */
+  def privacyPath(path: String): String = {
+    val segments = path.split('/')
+    if (segments.length <= 2) path
+    else s"${segments.head}/…/${segments.last}"
+  }
 
   def pctText(pct: Double): String = s"${math.round(clampPct(pct) * 100.0)}%"
 

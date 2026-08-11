@@ -4,7 +4,7 @@ import cats.syntax.monoid.*
 import layoutz.*
 import watchroo.domain.*
 import watchroo.engine.*
-import watchroo.tui.{format, Paint, UiConfig, UiState}
+import watchroo.tui.{format, MaskMode, Paint, UiConfig, UiState}
 
 /** Three-pane layout: session list (2) | live detail of the cursor's session (8), with a status bar pinned to the
   * bottom. Frames are padded/truncated to a constant height so layoutz's repaint never leaves residue.
@@ -105,11 +105,17 @@ object SplitView {
   }
 
   private def bar(state: UiState, cfg: UiConfig, paint: Paint, zoomed: Boolean): List[Element] = {
-    val sessions = state.snapshot.sessions
-    val live     = sessions.count(_.activity != ActivityStatus.Ended)
-    val totals   = sessions.map(_.stats.totals).foldLeft(TokenUsage.empty)(_ |+| _)
-    val nav      = if (zoomed) "↑/↓ move · Esc back · ? help · q quit" else "↑/↓ move · Enter zoom · ? help · q quit"
-    val line1 = clipTo(s"$live live · Σ ${format.tokensSummary(totals)} (in/out/cacheR/cacheW) · $nav", cfg.width - 1)
+    val sessions   = state.snapshot.sessions
+    val live       = sessions.count(_.activity != ActivityStatus.Ended)
+    val totals     = sessions.map(_.stats.totals).foldLeft(TokenUsage.empty)(_ |+| _)
+    val nav        = if (zoomed) "↑/↓ move · Esc back · ? help · q quit" else "↑/↓ move · Enter zoom · ? help · q quit"
+    val maskText   = state.maskMode match {
+      case MaskMode.ShowAll => ""
+      case MaskMode.MaskSessionId => "mask: id · "
+      case MaskMode.Privacy => "mask: privacy · "
+    }
+    val line1      =
+      clipTo(s"$live live · Σ ${format.tokensSummary(totals)} (in/out/cacheR/cacheW) · $maskText$nav", cfg.width - 1)
     val errorLines =
       if (state.snapshot.totalParseErrors > 0L)
         List(paint.warn(clipTo(s"⚠ ${state.snapshot.totalParseErrors} parse errors", cfg.width - 1)))

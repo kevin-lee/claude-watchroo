@@ -49,6 +49,20 @@ object Main
       .orEmpty
       .mapValidated(_.traverse(parseOverride).map(_.toMap))
 
+  private val maskOpt: Opts[MaskMode] =
+    Opts
+      .option[String]("mask", "initial masking state: off, id, or privacy")
+      .withDefault("off")
+      .mapValidated(parseMaskMode)
+
+  private def parseMaskMode(raw: String): ValidatedNel[String, MaskMode] =
+    raw match {
+      case "off" => MaskMode.ShowAll.validNel
+      case "id" => MaskMode.MaskSessionId.validNel
+      case "privacy" => MaskMode.Privacy.validNel
+      case other => s"expected off, id or privacy but got '$other'".invalidNel
+    }
+
   private def parseOverride(raw: String): ValidatedNel[String, (String, Long)] =
     raw.split('=') match {
       case Array(prefix, size) if prefix.nonEmpty =>
@@ -62,7 +76,8 @@ object Main
     }
 
   override def main: Opts[IO[ExitCode]] =
-    (claudeDirOpt, tailIntervalOpt, registryIntervalOpt, staleSecondsOpt, contextWindowOpt, debugTimingOpt).mapN(run)
+    (claudeDirOpt, tailIntervalOpt, registryIntervalOpt, staleSecondsOpt, contextWindowOpt, debugTimingOpt, maskOpt)
+      .mapN(run)
 
   private def run(
     claudeDir: Option[Path],
@@ -70,7 +85,8 @@ object Main
     registryIntervalMs: Int,
     staleSeconds: Int,
     contextWindowOverrides: Map[String, Long],
-    debugTiming: Boolean
+    debugTiming: Boolean,
+    initialMaskMode: MaskMode
   ): IO[ExitCode] =
     for {
       env <- IO(sys.env)
@@ -94,7 +110,15 @@ object Main
                   val home         = env.get("HOME").filter(_.nonEmpty)
                   val colorEnabled = !env.contains("NO_COLOR")
                   val uiConfig     =
-                    UiConfig(format.tildify(root.toString, home), staleSeconds, cols, rows, home, colorEnabled)
+                    UiConfig(
+                      format.tildify(root.toString, home),
+                      staleSeconds,
+                      cols,
+                      rows,
+                      home,
+                      colorEnabled,
+                      initialMaskMode
+                    )
                   new WatchrooApp(bridge, uiConfig).run(tickIntervalMs = 50, renderIntervalMs = 50)
                 }.as(ExitCode.Success)
               }

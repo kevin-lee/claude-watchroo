@@ -11,12 +11,25 @@ final case class UiConfig(
   width: Int,
   height: Int,
   home: Option[String],
-  colorEnabled: Boolean
+  colorEnabled: Boolean,
+  initialMaskMode: MaskMode
 )
 
 enum Screen {
   case Split
   case Zoom(sessionId: SessionId)
+}
+
+enum MaskMode {
+  case ShowAll
+  case MaskSessionId
+  case Privacy
+
+  def next: MaskMode = this match {
+    case ShowAll => MaskSessionId
+    case MaskSessionId => Privacy
+    case Privacy => ShowAll
+  }
 }
 
 enum UiMsg {
@@ -26,6 +39,7 @@ enum UiMsg {
   case Open
   case Back
   case ToggleHelp
+  case CycleMask
   case Quit
 }
 
@@ -34,13 +48,14 @@ final case class UiState(
   screen: Screen,
   selected: Int,
   frame: Int,
-  showHelp: Boolean
+  showHelp: Boolean,
+  maskMode: MaskMode
 )
 
 final class WatchrooApp(bridge: StateBridge, cfg: UiConfig) extends LayoutzApp[UiState, UiMsg] {
 
   override def init: (UiState, Cmd[UiMsg]) =
-    (UiState(bridge.current, Screen.Split, 0, 0, showHelp = false), Cmd.none)
+    (UiState(bridge.current, Screen.Split, 0, 0, showHelp = false, maskMode = cfg.initialMaskMode), Cmd.none)
 
   override def subscriptions(state: UiState): Sub[UiMsg] =
     Sub.batch(
@@ -48,6 +63,7 @@ final class WatchrooApp(bridge: StateBridge, cfg: UiConfig) extends LayoutzApp[U
       Sub.onKeyPress {
         case Key.Char('q') => Some(UiMsg.Quit)
         case Key.Char('?') => Some(UiMsg.ToggleHelp)
+        case Key.Char('p') => Some(UiMsg.CycleMask)
         case Key.Char('j') | Key.Down => Some(UiMsg.MoveDown)
         case Key.Char('k') | Key.Up => Some(UiMsg.MoveUp)
         case Key.Enter | Key.Char('l') => Some(UiMsg.Open)
@@ -90,6 +106,8 @@ final class WatchrooApp(bridge: StateBridge, cfg: UiConfig) extends LayoutzApp[U
         else (state.copy(screen = Screen.Split), Cmd.none)
 
       case UiMsg.ToggleHelp => (state.copy(showHelp = !state.showHelp), Cmd.none)
+
+      case UiMsg.CycleMask => (state.copy(maskMode = state.maskMode.next), Cmd.none)
     }
 
   private def clampSelection(selected: Int, snapshot: DashboardSnapshot): Int =
@@ -115,6 +133,7 @@ final class WatchrooApp(bridge: StateBridge, cfg: UiConfig) extends LayoutzApp[U
         "Enter/l  — zoom the detail full-width",
         "Esc/h    — back / close help",
         "?        — toggle this help",
+        "p        — cycle masking: show all → session id → privacy",
         "q, Ctrl+Q — quit"
       )
     )
