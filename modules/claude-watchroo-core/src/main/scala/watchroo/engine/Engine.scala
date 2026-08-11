@@ -1,9 +1,11 @@
 package watchroo.engine
 
-import cats.effect.kernel.{Async, Clock, Ref, Resource, Sync}
+import cats.effect.kernel.{Async, Ref, Resource}
 import cats.effect.syntax.spawn.*
 import cats.syntax.all.*
 import effectie.core.Fx
+import effectie.syntax.all.*
+import effectie.time.TimeSource
 import fs2.Stream
 import fs2.concurrent.SignallingRef
 import watchroo.data.*
@@ -52,14 +54,18 @@ object Engine {
   private val EndedPruneSeconds = 10L
   private val DiagnosticsLimit  = 50
 
-  def resource[F[*]: {Fx, Async}](cfg: EngineConfig, paths: ClaudePaths): Resource[F, StateBridge] =
-    Resource.eval(Clock[F].realTimeInstant).flatMap { now =>
+  def resource[F[*]: {Fx, Async, TimeSource}](cfg: EngineConfig, paths: ClaudePaths): Resource[F, StateBridge] =
+    Resource.eval(TimeSource[F].currentTime()).flatMap { now =>
       val bridge = StateBridge.create(DashboardSnapshot.empty(now))
       stream(cfg, paths, bridge).compile.drain.background.as(bridge)
     }
 
-  def stream[F[*]: {Fx, Async}](cfg: EngineConfig, paths: ClaudePaths, bridge: StateBridge): Stream[F, Nothing] = {
-    val isAlive: Pid => F[Boolean] = pid => Sync[F].delay(PlatformOps.isPidAlive(pid))
+  def stream[F[*]: {Fx, Async, TimeSource}](
+    cfg: EngineConfig,
+    paths: ClaudePaths,
+    bridge: StateBridge
+  ): Stream[F, Nothing] = {
+    val isAlive: Pid => F[Boolean] = pid => effectOf[F](PlatformOps.isPidAlive(pid))
     val timing                     = new Timing[F](cfg.timing)
     Stream
       .eval(
@@ -84,7 +90,7 @@ object Engine {
       .drain
   }
 
-  private def registryTick[F[*]: {Fx, Async}](
+  private def registryTick[F[*]: {Fx, Async, TimeSource}](
     cfg: EngineConfig,
     paths: ClaudePaths,
     bridge: StateBridge,
@@ -102,7 +108,7 @@ object Engine {
       _        <- ds.traverse_(d => appendDiagnostic(diagRef, d))
       watchers <- watchersRef.get
       decision = RegistryDiff.diff(watchers.keySet, metas)
-      now     <- Clock[F].realTimeInstant
+      now     <- TimeSource[F].currentTime()
       _       <- decision.toStop.toList.traverse_ { id =>
                    watchers.get(id).traverse_(_.set(true)) *>
                      viewsRef.update { m =>
@@ -127,7 +133,7 @@ object Engine {
   private def keepView(view: SessionView, now: Instant): Boolean =
     view.endedAt.forall(endedAt => java.time.Duration.between(endedAt, now).getSeconds < EndedPruneSeconds)
 
-  private def spawnWatcher[F[*]: {Fx, Async}](
+  private def spawnWatcher[F[*]: {Fx, Async, TimeSource}](
     cfg: EngineConfig,
     bridge: StateBridge,
     isAlive: Pid => F[Boolean],
@@ -150,7 +156,7 @@ object Engine {
       }
     }
 
-  private def publish[F[_]: Async](
+  private def publish[F[_]: {Fx, Async, TimeSource}](
     bridge: StateBridge,
     viewsRef: Ref[F, Map[SessionId, SessionView]],
     diagRef: Ref[F, Vector[Diagnostic]]
@@ -158,7 +164,7 @@ object Engine {
     for {
       views       <- viewsRef.get
       diagnostics <- diagRef.get
-      now         <- Clock[F].realTimeInstant
+      now         <- TimeSource[F].currentTime()
       sessions = views.values.toList.sortBy(_.meta.startedAt.toEpochMilli)
       snapshot = DashboardSnapshot(
                    sessions = sessions,
@@ -166,18 +172,18 @@ object Engine {
                    totalParseErrors = sessions.map(_.stats.parseErrors).sum,
                    diagnostics = diagnostics
                  )
-      _ <- Sync[F].delay(bridge.publish(snapshot))
+      _ <- effectOf[F](bridge.publish(snapshot))
     } yield ()
 
   private def appendDiagnostic[F[_]](diagRef: Ref[F, Vector[Diagnostic]], diagnostic: Diagnostic): F[Unit] =
     diagRef.update(ds => (ds :+ diagnostic).takeRight(DiagnosticsLimit))
 
-  private def addDiagnostic[F[_]: Async](
+  private def addDiagnostic[F[_]: {Async, TimeSource}](
     diagRef: Ref[F, Vector[Diagnostic]],
     source: String,
     err: Throwable
   ): F[Unit] =
-    Clock[F].realTimeInstant.flatMap { now =>
+    TimeSource[F].currentTime().flatMap { now =>
       appendDiagnostic(diagRef, Diagnostic(now, source, Option(err.getMessage).getOrElse(err.getClass.getName)))
     }
 }

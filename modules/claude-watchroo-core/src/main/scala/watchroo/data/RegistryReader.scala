@@ -1,9 +1,10 @@
 package watchroo.data
 
-import cats.effect.kernel.{Async, Clock}
+import cats.effect.kernel.Async
 import cats.syntax.all.*
 import effectie.core.Fx
 import effectie.syntax.all.*
+import effectie.time.TimeSource
 import fs2.io.file.{Files, Path}
 import refined4s.types.numeric.PosInt
 import watchroo.domain.*
@@ -32,7 +33,7 @@ object RegistryReader {
   /** Reads the live-session registry (read-only), pid-checks every entry and resolves transcript locations. `known`
     * short-circuits re-resolution for sessions we already track, so the glob fallback runs at most once per session.
     */
-  def read[F[*]: {Fx, Async}](
+  def read[F[*]: {Fx, Async, TimeSource}](
     paths: ClaudePaths,
     isAlive: Pid => F[Boolean],
     known: Map[SessionId, KnownPaths],
@@ -60,7 +61,7 @@ object RegistryReader {
     }
   }
 
-  private def toMeta[F[*]: {Fx, Async}](
+  private def toMeta[F[*]: {Fx, Async, TimeSource}](
     paths: ClaudePaths,
     isAlive: Pid => F[Boolean],
     known: Map[SessionId, KnownPaths],
@@ -77,7 +78,7 @@ object RegistryReader {
 
     decoded match {
       case Left(error) =>
-        Clock[F].realTimeInstant.map(now => Diagnostic(now, s"registry:${path.fileName}", error).asLeft)
+        TimeSource[F].currentTime().map(now => Diagnostic(now, s"registry:${path.fileName}", error).asLeft)
       case Right((entry, pid)) =>
         val sessionId = SessionId(entry.sessionId)
         for {

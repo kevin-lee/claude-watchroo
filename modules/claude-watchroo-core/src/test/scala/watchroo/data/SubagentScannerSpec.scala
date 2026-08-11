@@ -2,6 +2,7 @@ package watchroo.data
 
 import cats.effect.IO
 import effectie.instances.ce3.fx.given
+import effectie.time.TimeSource
 import extras.hedgehog.ce3.syntax.runner.*
 import fs2.io.file.Path
 import hedgehog.*
@@ -10,14 +11,21 @@ import watchroo.domain.*
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files as JFiles, Path as JPath}
+import java.time.Instant
 
 /** Effectful scanner scenarios on real temp files (never touches ~/.claude). */
 object SubagentScannerSpec extends Properties {
 
+  private val fixedNow: Instant = Instant.ofEpochMilli(1786406400000L)
+
+  private given fixedTimeSource: TimeSource[IO] =
+    TimeSource.withSources[IO]("SubagentScannerSpec", IO.pure(fixedNow), IO.pure(0L))
+
   override def tests: List[Test] = List(
     example("scanning with known ids returns exactly the newly-seen agents", exampleSkipsKnown),
     example("scanning with no known ids returns every agent", exampleFullScan),
-    example("a missing subagents directory yields no agents", exampleMissingDir)
+    example("a missing subagents directory yields no agents", exampleMissingDir),
+    example("a malformed meta file yields a diagnostic stamped by the injected TimeSource", exampleMalformedMeta)
   )
 
   private def withTempDir[A](use: JPath => IO[A]): IO[A] =
@@ -77,6 +85,24 @@ object SubagentScannerSpec extends Properties {
         List(
           metas.map { case (id, _) => id }.sortBy(_.value) ==== List(AgentId("aaa"), AgentId("bbb")),
           diagnostics ==== Nil
+        )
+      )
+    }
+  }
+
+  def exampleMalformedMeta: Result = runIO {
+    withTempDir { dir =>
+      val sub = dir.resolve("subagents")
+      for {
+        _       <- IO.blocking(JFiles.createDirectory(sub)).void
+        _       <- write(sub.resolve("agent-ccc.meta.json"), "{ not json")
+        scanned <- SubagentScanner.scan[IO](Path.fromNioPath(dir), Set.empty)
+        (metas, diagnostics) = scanned
+      } yield Result.all(
+        List(
+          metas ==== Nil,
+          diagnostics.map(_.at) ==== List(fixedNow),
+          diagnostics.map(_.source) ==== List("subagent-meta:agent-ccc.meta.json")
         )
       )
     }

@@ -37,6 +37,8 @@ lazy val core = (project in file("modules/claude-watchroo-core"))
       "io.kevinlee"                           %%% "effectie-core"        % "2.5.0",
       "io.kevinlee"                           %%% "effectie-syntax"      % "2.5.0",
       "io.kevinlee"                           %%% "effectie-cats-effect3" % "2.5.0",
+      "io.kevinlee"                           %%% "effectie-time"        % "2.5.0",
+      "io.kevinlee"                           %%% "effectie-time-cats-effect3" % "2.5.0",
       "io.kevinlee"                           %%% "extras-cats"          % "0.56.0",
       "io.github.cquiroz"                     %%% "scala-java-time"      % "2.7.0",
       "qa.hedgehog"                           %%% "hedgehog-core"        % "0.13.1" % Test,
