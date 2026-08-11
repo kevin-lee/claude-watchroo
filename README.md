@@ -50,6 +50,7 @@ On macOS, a binary downloaded in a browser carries the `com.apple.quarantine` at
 | `--registry-interval-ms <n>`         | `1000`                                 | session-registry poll interval                                                      |
 | `--stale-seconds <n>`                | `300`                                  | inactivity before a waiting session renders as idle                                 |
 | `--context-window <prefix>=<tokens>` | —                                      | context-window override by model prefix (repeatable), e.g. `claude-fable-5=1000000` |
+| `--mask <off\|id\|privacy>`          | `off`                                  | initial masking state (`p` cycles it at runtime)                                    |
 | `--help`, `--version`                | —                                      | usual meanings                                                                      |
 
 Without an override, the context window is assumed to be 200k and switches to 1M automatically once a session's observed context exceeds 200k.
@@ -62,6 +63,7 @@ Without an override, the context window is assumed to be 200k and switches to 1M
 | `Enter`/`l`      | zoom the detail full-width               |
 | `Esc`/`h`        | back from zoom / close help              |
 | `?`              | toggle help                              |
+| `p`              | cycle masking: show all → session id → privacy |
 | `q`, `Ctrl+Q`    | quit                                     |
 
 ## Colors

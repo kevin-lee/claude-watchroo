@@ -3,7 +3,7 @@ package watchroo.tui.views
 import layoutz.*
 import watchroo.domain.*
 import watchroo.engine.*
-import watchroo.tui.{format, Paint, UiConfig, UiState}
+import watchroo.tui.{format, MaskMode, Paint, UiConfig, UiState}
 
 object DetailView {
 
@@ -14,18 +14,31 @@ object DetailView {
     }
 
   private def renderSession(session: SessionView, state: UiState, cfg: UiConfig, width: Int): Element = {
-    val stats  = session.stats
-    val now    = state.snapshot.generatedAt
-    val paint  = Paint.from(cfg)
-    val budget = math.max(20, width - 4)
+    val stats    = session.stats
+    val now      = state.snapshot.generatedAt
+    val paint    = Paint.from(cfg)
+    val budget   = math.max(20, width - 4)
+    val maskMode = state.maskMode
 
     def clip(text: String): String =
       if (text.length > budget) text.take(budget - 1) + "…" else text
 
+    def redact(text: String): String =
+      if (maskMode == MaskMode.Privacy) format.redactHome(text, cfg.home) else text
+
+    val sessionIdText =
+      if (maskMode == MaskMode.ShowAll) session.meta.sessionId.value
+      else format.maskSessionId(session.meta.sessionId.value)
+
+    val projectPath = {
+      val tildified = format.tildify(session.meta.cwd, cfg.home)
+      if (maskMode == MaskMode.Privacy) format.privacyPath(tildified) else tildified
+    }
+
     val info = kv(
-      ("session", session.meta.sessionId.value),
+      ("session", sessionIdText),
       ("pid", session.meta.pid.value.toString),
-      ("project", format.fitPath(format.tildify(session.meta.cwd, cfg.home), math.max(20, budget - 20))),
+      ("project", format.fitPath(projectPath, math.max(20, budget - 20))),
       ("model", s"${modelText(session)} · ${format.humanTokens(session.windowSize)} window"),
       ("entrypoint", session.meta.entrypoint.getOrElse("-")),
       ("version", session.meta.version.getOrElse("-")),
@@ -54,14 +67,14 @@ object DetailView {
           val glyph = if (agent.active) "⚡ " else ""
           val kind  = agent.meta.agentType.getOrElse("agent")
           val desc  = agent.meta.description.fold("")(d => s" — $d")
-          tree(clip(s"$glyph$kind$desc (${format.tokensSummary(agent.totals)})"))
+          tree(clip(redact(s"$glyph$kind$desc (${format.tokensSummary(agent.totals)})")))
         }
         tree("subagents")(children*)
       }
 
     val recent: Element =
       if (stats.recentEvents.isEmpty) empty
-      else layout(sectionHeading(paint, "recent"), ul(stats.recentEvents.map(e => clip(e): Element)*))
+      else layout(sectionHeading(paint, "recent"), ul(stats.recentEvents.map(e => clip(redact(e)): Element)*))
 
     layout(
       paint.bold(clip(s"❯ ${stats.displayTitle}")),

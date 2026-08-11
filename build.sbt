@@ -63,7 +63,11 @@ lazy val tui = (project in file("modules/claude-watchroo-tui"))
       "com.monovore"      %%% "decline-effect"         % "2.6.2",
       "io.kevinlee"       %%% "extras-render"          % "0.56.0",
       "io.kevinlee"       %%% "refined4s-extras-render" % "1.20.0",
+      "qa.hedgehog"       %%% "hedgehog-core"          % "0.13.1" % Test,
+      "qa.hedgehog"       %%% "hedgehog-runner"        % "0.13.1" % Test,
+      "qa.hedgehog"       %%% "hedgehog-sbt"           % "0.13.1" % Test,
     ),
+    testFrameworks += TestFramework("hedgehog.sbt.Framework"),
     nativeConfig ~= { c =>
       c.withBaseName("claude-watchroo-tui")
         .withMode(Mode.releaseFast)
