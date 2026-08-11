@@ -5,7 +5,9 @@ import cats.effect.{ExitCode, IO}
 import cats.syntax.all.*
 import com.monovore.decline.{Opts, Visibility}
 import com.monovore.decline.effect.CommandIOApp
+import effectie.instances.ce3.ClockBasedTimeSource
 import effectie.instances.ce3.fx.given
+import effectie.time.TimeSource
 import fs2.io.file.{Files, Path}
 import watchroo.data.ClaudePaths
 import watchroo.engine.{Engine, EngineConfig}
@@ -18,6 +20,8 @@ object Main
       header = "Live TUI monitor for local Claude Code sessions (reads ~/.claude, never writes to it)",
       version = watchroo.info.WatchrooInfo.version
     ) {
+
+  private given timeSource: TimeSource[IO] = ClockBasedTimeSource[IO]
 
   private val claudeDirOpt: Opts[Option[Path]] =
     Opts

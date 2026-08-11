@@ -3,6 +3,7 @@ package watchroo.engine
 import cats.effect.kernel.Async
 import cats.syntax.all.*
 import effectie.core.Fx
+import effectie.time.TimeSource
 import fs2.Stream
 import watchroo.data.*
 import watchroo.domain.*
@@ -54,7 +55,7 @@ object SessionWatcher {
     val initial: WState = WState(0L, TailState.initial, SessionStats.empty, 0L, VectorMap.empty)
   }
 
-  def stream[F[*]: {Fx, Async}](
+  def stream[F[*]: {Fx, Async, TimeSource}](
     cfg: EngineConfig,
     meta: LiveSessionMeta,
     isAlive: Pid => F[Boolean]
@@ -76,7 +77,7 @@ object SessionWatcher {
         }
     }
 
-  private def tick[F[*]: {Fx, Async}](
+  private def tick[F[*]: {Fx, Async, TimeSource}](
     cfg: EngineConfig,
     meta: LiveSessionMeta,
     isAlive: Pid => F[Boolean],
@@ -122,7 +123,7 @@ object SessionWatcher {
         else acc.updated(id, init(meta))
     }
 
-  private def refreshAgents[F[*]: {Fx, Async}](
+  private def refreshAgents[F[*]: {Fx, Async, TimeSource}](
     meta: LiveSessionMeta,
     timing: Timing[F],
     agents: VectorMap[AgentId, AgentState]

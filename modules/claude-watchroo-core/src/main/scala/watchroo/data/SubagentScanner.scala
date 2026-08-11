@@ -1,9 +1,10 @@
 package watchroo.data
 
-import cats.effect.kernel.{Async, Clock}
+import cats.effect.kernel.Async
 import cats.syntax.all.*
 import effectie.core.Fx
 import effectie.syntax.all.*
+import effectie.time.TimeSource
 import fs2.io.file.{Files, Path}
 import watchroo.domain.*
 
@@ -18,7 +19,7 @@ object SubagentScanner {
     * Meta files are written once and never change, so ids in `knownIds` are skipped before any read or decode and
     * only newly-seen agents are returned.
     */
-  def scan[F[*]: {Fx, Async}](
+  def scan[F[*]: {Fx, Async, TimeSource}](
     sessionDir: Path,
     knownIds: Set[AgentId]
   ): F[(List[(AgentId, SubagentMeta)], List[Diagnostic])] = {
@@ -47,8 +48,8 @@ object SubagentScanner {
                     .flatMap(RegistryCodecs.decodeSubagentMeta) match {
                     case Right(meta) => pureOf[F]((agentId -> meta).asRight[Diagnostic])
                     case Left(error) =>
-                      Clock[F]
-                        .realTimeInstant
+                      TimeSource[F]
+                        .currentTime()
                         .map(now => Diagnostic(now, s"subagent-meta:${path.fileName}", error).asLeft)
                   }
               }
