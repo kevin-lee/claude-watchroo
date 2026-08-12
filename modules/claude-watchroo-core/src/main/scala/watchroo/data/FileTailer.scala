@@ -49,7 +49,7 @@ object FileTailer {
       case true =>
         files.size(path).flatMap { size =>
           if (size < st.offset) (TailState.initial, TailEvent.Truncated).pure[F]
-          else if (size == st.offset) (st, TailEvent.Lines(Nil)).pure[F]
+          else if (size === st.offset) (st, TailEvent.Lines(Nil)).pure[F]
           else
             files.readRange(path, ChunkSize, st.offset, size).compile.to(Chunk).map { bytes =>
               val (lines, carry) = LineBuffer.feed(st.carry, bytes)

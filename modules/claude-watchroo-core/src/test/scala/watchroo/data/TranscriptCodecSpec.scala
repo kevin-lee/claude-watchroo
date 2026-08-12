@@ -22,6 +22,7 @@ object TranscriptCodecSpec extends Properties {
     example("last-prompt decodes", exampleLastPrompt),
     example("mode decodes", exampleMode),
     example("queue-operation decodes", exampleQueue),
+    example("an unrecognized queue operation maps to Unknown", exampleQueueUnknownOperation),
     example("unknown record type maps to Unknown", exampleUnknown),
     example("malformed JSON yields Left, never throws", exampleMalformed),
     property("injecting unknown JSON fields does not change the decoded record", propExtraFields)
@@ -95,24 +96,27 @@ object TranscriptCodecSpec extends Properties {
     }
 
   def exampleAiTitle: Result =
-    TranscriptCodec.decodeLine(Fixtures.aiTitle) ==== Right(TranscriptRecord.Title("Fix the tailer", isCustom = false))
+    TranscriptCodec.decodeLine(Fixtures.aiTitle) ==== Right(TranscriptRecord.AiTitle("Fix the tailer"))
 
   def exampleCustomTitle: Result =
-    TranscriptCodec.decodeLine(Fixtures.customTitle) ==== Right(TranscriptRecord.Title("My session", isCustom = true))
+    TranscriptCodec.decodeLine(Fixtures.customTitle) ==== Right(TranscriptRecord.CustomTitle("My session"))
 
   def exampleLastPrompt: Result =
     TranscriptCodec.decodeLine(Fixtures.lastPrompt) ==== Right(TranscriptRecord.LastPrompt("do the thing"))
 
   def exampleMode: Result =
-    TranscriptCodec.decodeLine(Fixtures.modeNormal) ==== Right(TranscriptRecord.ModeChange("normal"))
+    TranscriptCodec.decodeLine(Fixtures.modeNormal) ==== Right(TranscriptRecord.ModeChange(PermissionMode("normal")))
 
   def exampleQueue: Result =
     Result.all(
       List(
-        TranscriptCodec.decodeLine(Fixtures.queueEnqueue) ==== Right(TranscriptRecord.QueueOp("enqueue")),
-        TranscriptCodec.decodeLine(Fixtures.queueDequeue) ==== Right(TranscriptRecord.QueueOp("dequeue"))
+        TranscriptCodec.decodeLine(Fixtures.queueEnqueue) ==== Right(TranscriptRecord.QueueOp(QueueOperation.Enqueue)),
+        TranscriptCodec.decodeLine(Fixtures.queueDequeue) ==== Right(TranscriptRecord.QueueOp(QueueOperation.Dequeue))
       )
     )
+
+  def exampleQueueUnknownOperation: Result =
+    TranscriptCodec.decodeLine(Fixtures.queueUnknownOperation) ==== Right(TranscriptRecord.Unknown("queue-operation"))
 
   def exampleUnknown: Result =
     TranscriptCodec.decodeLine(Fixtures.unknownType) ==== Right(TranscriptRecord.Unknown("file-history-snapshot"))

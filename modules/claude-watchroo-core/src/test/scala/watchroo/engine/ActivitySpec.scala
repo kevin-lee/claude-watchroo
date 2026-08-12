@@ -1,5 +1,6 @@
 package watchroo.engine
 
+import cats.syntax.all.*
 import hedgehog.*
 import hedgehog.runner.*
 import watchroo.domain.*
@@ -22,7 +23,7 @@ object ActivitySpec extends Properties {
 
   def exampleEnded: Result = {
     val stats = SessionStats.empty.copy(pendingTools = VectorMap(ToolUseId("t1") -> ToolName("Bash")))
-    StatsFold.activity(stats, pidAlive = false) ==== ActivityStatus.Ended
+    StatsFold.activity(stats, Liveness.Dead) ==== ActivityStatus.Ended
   }
 
   def exampleRunningTool: Result = {
@@ -30,28 +31,28 @@ object ActivitySpec extends Properties {
       .empty
       .copy(
         pendingTools = VectorMap(ToolUseId("t1") -> ToolName("Bash"), ToolUseId("t2") -> ToolName("Read")),
-        lastRecordKind = Some(LastKind.AssistantKind)
+        lastRecordKind = LastKind.AssistantKind.some
       )
-    StatsFold.activity(stats, pidAlive = true) ====
+    StatsFold.activity(stats, Liveness.Alive) ====
       ActivityStatus.RunningTool(List(ToolName("Bash"), ToolName("Read")))
   }
 
   def exampleWorking: Result = {
-    val stats = SessionStats.empty.copy(lastRecordKind = Some(LastKind.UserKind))
-    StatsFold.activity(stats, pidAlive = true) ==== ActivityStatus.Working
+    val stats = SessionStats.empty.copy(lastRecordKind = LastKind.UserKind.some)
+    StatsFold.activity(stats, Liveness.Alive) ==== ActivityStatus.Working
   }
 
   def exampleWaiting: Result = {
-    val stats = SessionStats.empty.copy(lastRecordKind = Some(LastKind.AssistantKind))
-    StatsFold.activity(stats, pidAlive = true) ==== ActivityStatus.WaitingForUser
+    val stats = SessionStats.empty.copy(lastRecordKind = LastKind.AssistantKind.some)
+    StatsFold.activity(stats, Liveness.Alive) ==== ActivityStatus.WaitingForUser
   }
 
   def exampleStarting: Result =
-    StatsFold.activity(SessionStats.empty, pidAlive = true) ==== ActivityStatus.Starting
+    StatsFold.activity(SessionStats.empty, Liveness.Alive) ==== ActivityStatus.Starting
 
   def exampleStale: Result = {
-    val recent = SessionStats.empty.copy(lastActivityAt = Some(now.minusSeconds(60L)))
-    val old    = SessionStats.empty.copy(lastActivityAt = Some(now.minusSeconds(600L)))
+    val recent = SessionStats.empty.copy(lastActivityAt = now.minusSeconds(60L).some)
+    val old    = SessionStats.empty.copy(lastActivityAt = now.minusSeconds(600L).some)
     Result.all(
       List(
         StatsFold.isStale(recent, now, staleSeconds = 300) ==== false,

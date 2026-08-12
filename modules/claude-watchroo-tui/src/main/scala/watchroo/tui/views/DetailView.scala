@@ -1,5 +1,6 @@
 package watchroo.tui.views
 
+import cats.syntax.all.*
 import layoutz.*
 import watchroo.domain.*
 import watchroo.engine.*
@@ -24,25 +25,33 @@ object DetailView {
       if (text.length > budget) text.take(budget - 1) + "…" else text
 
     def redact(text: String): String =
-      if (maskMode == MaskMode.Privacy) format.redactHome(text, cfg.home) else text
+      maskMode match {
+        case MaskMode.Privacy => format.redactHome(text, cfg.home)
+        case MaskMode.ShowAll | MaskMode.MaskSessionId => text
+      }
 
     val sessionIdText =
-      if (maskMode == MaskMode.ShowAll) session.meta.sessionId.value
-      else format.maskSessionId(session.meta.sessionId.value)
+      maskMode match {
+        case MaskMode.ShowAll => session.meta.sessionId.value
+        case MaskMode.MaskSessionId | MaskMode.Privacy => format.maskSessionId(session.meta.sessionId.value)
+      }
 
     val projectPath = {
-      val tildified = format.tildify(session.meta.cwd, cfg.home)
-      if (maskMode == MaskMode.Privacy) format.privacyPath(tildified) else tildified
+      val tildified = format.tildify(session.meta.cwd.value, cfg.home)
+      maskMode match {
+        case MaskMode.Privacy => format.privacyPath(tildified)
+        case MaskMode.ShowAll | MaskMode.MaskSessionId => tildified
+      }
     }
 
     val info = kv(
       ("session", sessionIdText),
-      ("pid", session.meta.pid.value.toString),
+      ("pid", session.meta.pid.toValue.toString),
       ("project", format.fitPath(projectPath, math.max(20, budget - 20))),
       ("model", s"${modelText(session)} · ${format.humanTokens(session.windowSize)} window"),
-      ("entrypoint", session.meta.entrypoint.getOrElse("-")),
-      ("version", session.meta.version.getOrElse("-")),
-      ("mode", stats.permissionMode.getOrElse("-")),
+      ("entrypoint", session.meta.entrypoint.fold("-")(_.value)),
+      ("version", session.meta.version.fold("-")(_.value)),
+      ("mode", stats.permissionMode.fold("-")(_.value)),
       ("started", s"${session.meta.startedAt} (${format.agoText(now, session.meta.startedAt)})"),
       ("queued prompts", stats.queuedPrompts.toString)
     )
@@ -64,7 +73,10 @@ object DetailView {
       if (session.subagents.isEmpty) empty
       else {
         val children = session.subagents.map { agent =>
-          val glyph = if (agent.active) "⚡ " else ""
+          val glyph = agent.agentActivity match {
+            case AgentActivity.Active => "⚡ "
+            case AgentActivity.Idle => ""
+          }
           val kind  = agent.meta.agentType.getOrElse("agent")
           val desc  = agent.meta.description.fold("")(d => s" — $d")
           tree(clip(redact(s"$glyph$kind$desc (${format.tokensSummary(agent.totals)})")))
@@ -117,7 +129,7 @@ object DetailView {
 
   def modelText(session: SessionView): String = {
     val model = session.stats.lastModel.fold("-")(_.value)
-    if (session.windowSize == StatsFold.LargeWindowSize) s"$model [1m]" else model
+    if (session.windowSize === StatsFold.LargeWindowSize) s"$model [1m]" else model
   }
 
   def statusCell(session: SessionView, state: UiState, cfg: UiConfig): Element = {

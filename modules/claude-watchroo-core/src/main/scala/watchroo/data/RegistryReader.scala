@@ -11,21 +11,22 @@ import watchroo.domain.*
 import watchroo.engine.Timing
 
 import java.time.Instant
+import refined4s.syntax.*
 
 final case class KnownPaths(slug: ProjectSlug, transcriptPath: Path, sessionDir: Path)
 
 final case class LiveSessionMeta(
   sessionId: SessionId,
   pid: Pid,
-  cwd: String,
+  cwd: Cwd,
   name: Option[SessionName],
   startedAt: Instant,
-  version: Option[String],
-  entrypoint: Option[String],
+  version: Option[ClaudeVersion],
+  entrypoint: Option[Entrypoint],
   slug: ProjectSlug,
   transcriptPath: Path,
   sessionDir: Path,
-  alive: Boolean
+  liveness: Liveness
 )
 
 object RegistryReader {
@@ -35,7 +36,7 @@ object RegistryReader {
     */
   def read[F[*]: {Fx, Async, TimeSource}](
     paths: ClaudePaths,
-    isAlive: Pid => F[Boolean],
+    pidLiveness: Pid => F[Liveness],
     known: Map[SessionId, KnownPaths],
     timing: Timing[F]
   ): F[(List[LiveSessionMeta], List[Diagnostic])] = {
@@ -54,7 +55,9 @@ object RegistryReader {
           )
           .flatMap { raws =>
             raws
-              .traverse { case (path, contentOrError) => toMeta(paths, isAlive, known, timing, path, contentOrError) }
+              .traverse {
+                case (path, contentOrError) => toMeta(paths, pidLiveness, known, timing, path, contentOrError)
+              }
               .map(_.partitionMap(identity))
               .map { case (diagnostics, metas) => (metas, diagnostics) }
           }
@@ -63,7 +66,7 @@ object RegistryReader {
 
   private def toMeta[F[*]: {Fx, Async, TimeSource}](
     paths: ClaudePaths,
-    isAlive: Pid => F[Boolean],
+    pidLiveness: Pid => F[Liveness],
     known: Map[SessionId, KnownPaths],
     timing: Timing[F],
     path: Path,
@@ -73,30 +76,37 @@ object RegistryReader {
       for {
         content <- contentOrError.left.map(err => Option(err.getMessage).getOrElse(err.getClass.getName))
         entry   <- RegistryCodecs.decodeRegistryEntry(content)
-        pid     <- PosInt.from(entry.pid)
+        pid     <- entry.pid.refinedNewtype[Pid]
       } yield (entry, pid)
 
     decoded match {
       case Left(error) =>
-        TimeSource[F].currentTime().map(now => Diagnostic(now, s"registry:${path.fileName}", error).asLeft)
+        TimeSource[F]
+          .currentTime()
+          .map { now =>
+            Diagnostic(now, Diagnostic.Source(s"registry:${path.fileName}"), Diagnostic.Message(error)).asLeft
+          }
+
       case Right((entry, pid)) =>
         val sessionId = SessionId(entry.sessionId)
+        val cwd       = Cwd(entry.cwd)
         for {
-          alive    <- isAlive(pid)
-          resolved <- resolvePaths(paths, known, timing, sessionId, entry.cwd)
+          liveness <- pidLiveness(pid)
+          resolved <- resolvePaths(paths, known, timing, sessionId, cwd)
         } yield LiveSessionMeta(
           sessionId = sessionId,
           pid = pid,
-          cwd = entry.cwd,
+          cwd = cwd,
           name = entry.name.map(SessionName(_)),
           startedAt = Instant.ofEpochMilli(entry.startedAt),
-          version = entry.version,
-          entrypoint = entry.entrypoint,
+          version = entry.version.map(ClaudeVersion(_)),
+          entrypoint = entry.entrypoint.map(Entrypoint(_)),
           slug = resolved.slug,
           transcriptPath = resolved.transcriptPath,
           sessionDir = resolved.sessionDir,
-          alive = alive
+          liveness = liveness
         ).asRight
+
     }
   }
 
@@ -105,13 +115,13 @@ object RegistryReader {
     known: Map[SessionId, KnownPaths],
     timing: Timing[F],
     sessionId: SessionId,
-    cwd: String
+    cwd: Cwd
   ): F[KnownPaths] =
     known.get(sessionId) match {
       case Some(resolved) => pureOf[F](resolved)
       case None =>
         timing.time("registry.resolve.miss") {
-          val slug    = ClaudePaths.slugify(cwd)
+          val slug    = ClaudePaths.slugify(cwd.value)
           val derived = KnownPaths(slug, paths.transcriptPath(slug, sessionId), paths.sessionDir(slug, sessionId))
           Files.forAsync[F].exists(derived.transcriptPath).flatMap {
             case true => pureOf[F](derived)

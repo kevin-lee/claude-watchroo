@@ -1,5 +1,6 @@
 package watchroo.tui
 
+import cats.syntax.all.*
 import hedgehog.*
 import hedgehog.runner.*
 import watchroo.data.ClaudePaths
@@ -36,7 +37,7 @@ object MaskingSpec extends Properties {
     for {
       value <- genIdLike.forAll
     } yield {
-      val expected = value.drop(8).map(c => if (c == '-') c else '*')
+      val expected = value.drop(8).map(c => if (c === '-') c else '*')
       format.maskSessionId(value).drop(8) ==== expected
     }
 
@@ -68,7 +69,7 @@ object MaskingSpec extends Properties {
       val home     = s"/Users/$name"
       val slug     = ClaudePaths.slugify(home).value
       val text     = s"$before $home/project $slug-project $after"
-      val redacted = format.redactHome(text, Some(home))
+      val redacted = format.redactHome(text, home.some)
       Result.all(
         List(
           Result.diffNamed("raw home is gone", redacted, home)((r, h) => !r.contains(h)),
@@ -78,7 +79,7 @@ object MaskingSpec extends Properties {
     }
 
   def exampleRedactNoHome: Result =
-    format.redactHome("/Users/kevinlee/project", None) ==== "/Users/kevinlee/project"
+    format.redactHome("/Users/kevinlee/project", none[String]) ==== "/Users/kevinlee/project"
 
   def propPrivacyPathDeep: Property =
     for {

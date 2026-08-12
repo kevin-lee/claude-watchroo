@@ -8,13 +8,19 @@ import layoutz.*
   * Iron rule: fit/measure plain strings first, paint whole fitted lines/elements after — never measure a colored
   * string.
   */
-final class Paint(enabled: Boolean) {
+final class Paint(colorMode: ColorMode) {
 
   private def colored(color: Color)(element: Element): Element =
-    (if (enabled) color else Color.NoColor) (element)
+    (colorMode match {
+      case ColorMode.Enabled => color
+      case ColorMode.Disabled => Color.NoColor
+    })(element)
 
   private def styled(s: Style)(element: Element): Element =
-    style(if (enabled) s else Style.NoStyle)(element)
+    style(colorMode match {
+      case ColorMode.Enabled => s
+      case ColorMode.Disabled => Style.NoStyle
+    })(element)
 
   def ok(element: Element): Element = colored(Color.Green)(element)
 
@@ -38,5 +44,5 @@ final class Paint(enabled: Boolean) {
 }
 
 object Paint {
-  def from(cfg: UiConfig): Paint = new Paint(cfg.colorEnabled)
+  def from(cfg: UiConfig): Paint = new Paint(cfg.colorMode)
 }

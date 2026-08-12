@@ -7,6 +7,8 @@ import watchroo.Fixtures
 import watchroo.data.TranscriptCodec
 import watchroo.domain.*
 
+import java.time.Instant
+
 object StatsFoldSpec extends Properties {
 
   override def tests: List[Test] = List(
@@ -62,7 +64,12 @@ object StatsFoldSpec extends Properties {
 
   def propQueueFloor: Property =
     for {
-      ops <- Gen.list(Gen.element1("enqueue", "dequeue", "remove"), Range.linear(0, 30)).forAll
+      ops <- Gen
+               .list(
+                 Gen.element1(QueueOperation.Enqueue, QueueOperation.Dequeue, QueueOperation.Remove),
+                 Range.linear(0, 30)
+               )
+               .forAll
     } yield {
       val stats = ops.foldLeft(SessionStats.empty)((s, op) => StatsFold.step(s, TranscriptRecord.QueueOp(op)))
       Result.assert(stats.queuedPrompts >= 0)
@@ -87,12 +94,12 @@ object StatsFoldSpec extends Properties {
           val copies = dupCounts.lift(index).getOrElse(1)
           List.fill(copies)(
             TranscriptRecord.Assistant(
-              uuid = Some(s"uuid-$index"),
-              requestId = Some(s"req-$index"),
-              messageId = Some(s"msg-$index"),
-              timestamp = None,
-              model = None,
-              usage = Some(usage),
+              uuid = s"uuid-$index".some,
+              requestId = s"req-$index".some,
+              messageId = s"msg-$index".some,
+              timestamp = none[Instant],
+              model = none[ModelName],
+              usage = usage.some,
               blocks = Nil
             )
           )

@@ -50,7 +50,13 @@ object SubagentScanner {
                     case Left(error) =>
                       TimeSource[F]
                         .currentTime()
-                        .map(now => Diagnostic(now, s"subagent-meta:${path.fileName}", error).asLeft)
+                        .map { now =>
+                          Diagnostic(
+                            now,
+                            Diagnostic.Source(s"subagent-meta:${path.fileName}"),
+                            Diagnostic.Message(error)
+                          ).asLeft
+                        }
                   }
               }
               .map(_.partitionMap(identity))

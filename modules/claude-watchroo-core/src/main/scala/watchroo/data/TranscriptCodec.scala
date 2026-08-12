@@ -1,5 +1,6 @@
 package watchroo.data
 
+import cats.syntax.all.*
 import com.github.plokhotnyuk.jsoniter_scala.core.*
 import com.github.plokhotnyuk.jsoniter_scala.macros.*
 import watchroo.domain.*
@@ -8,11 +9,11 @@ import java.time.Instant
 import scala.util.Try
 
 final case class RawBlock(
-  `type`: Option[String] = None,
-  id: Option[String] = None,
-  name: Option[String] = None,
-  tool_use_id: Option[String] = None,
-  text: Option[String] = None
+  `type`: Option[String],
+  id: Option[String],
+  name: Option[String],
+  tool_use_id: Option[String],
+  text: Option[String]
 )
 
 /** `message.content` is either a plain JSON string (~2% of user lines) or an array of content blocks; this wrapper
@@ -21,18 +22,18 @@ final case class RawBlock(
 final case class RawContent(blocks: List[RawBlock])
 
 final case class RawUsage(
-  input_tokens: Option[Long] = None,
-  output_tokens: Option[Long] = None,
-  cache_creation_input_tokens: Option[Long] = None,
-  cache_read_input_tokens: Option[Long] = None
+  input_tokens: Option[Long],
+  output_tokens: Option[Long],
+  cache_creation_input_tokens: Option[Long],
+  cache_read_input_tokens: Option[Long]
 )
 
 final case class RawMessage(
-  id: Option[String] = None,
-  role: Option[String] = None,
-  model: Option[String] = None,
-  usage: Option[RawUsage] = None,
-  content: Option[RawContent] = None
+  id: Option[String],
+  role: Option[String],
+  model: Option[String],
+  usage: Option[RawUsage],
+  content: Option[RawContent]
 )
 
 /* All fields optional and unmapped record types funnel to Unknown: the
@@ -40,19 +41,19 @@ final case class RawMessage(
  * so decoding must never fail hard. `toolUseResult` and other heavy fields
  * are intentionally undeclared so jsoniter skips them. */
 final case class RawLine(
-  `type`: Option[String] = None,
-  uuid: Option[String] = None,
-  parentUuid: Option[String] = None,
-  timestamp: Option[String] = None,
-  requestId: Option[String] = None,
-  isMeta: Option[Boolean] = None,
-  isSidechain: Option[Boolean] = None,
-  aiTitle: Option[String] = None,
-  customTitle: Option[String] = None,
-  lastPrompt: Option[String] = None,
-  mode: Option[String] = None,
-  operation: Option[String] = None,
-  message: Option[RawMessage] = None
+  `type`: Option[String],
+  uuid: Option[String],
+  parentUuid: Option[String],
+  timestamp: Option[String],
+  requestId: Option[String],
+  isMeta: Option[Boolean],
+  isSidechain: Option[Boolean],
+  aiTitle: Option[String],
+  customTitle: Option[String],
+  lastPrompt: Option[String],
+  mode: Option[String],
+  operation: Option[String],
+  message: Option[RawMessage]
 )
 
 object TranscriptCodec {
@@ -64,7 +65,17 @@ object TranscriptCodec {
     override def decodeValue(in: JsonReader, default: RawContent): RawContent =
       if (in.isNextToken('"')) {
         in.rollbackToken()
-        RawContent(List(RawBlock(`type` = Some("text"), text = Some(in.readString(null)))))
+        RawContent(
+          List(
+            RawBlock(
+              `type` = "text".some,
+              id = none[String],
+              name = none[String],
+              tool_use_id = none[String],
+              text = in.readString(null).some
+            )
+          )
+        )
       } else {
         in.rollbackToken()
         RawContent(blocksCodec.decodeValue(in, blocksCodec.nullValue))
@@ -101,9 +112,9 @@ object TranscriptCodec {
       case Some("tool_use") =>
         (raw.id, raw.name) match {
           case (Some(id), Some(name)) => Block.ToolUseBlock(ToolUseId(id), ToolName(name))
-          case _ => Block.OtherBlock
+          case (Some(_), None) | (None, Some(_)) | (None, None) => Block.OtherBlock
         }
-      case _ => Block.OtherBlock
+      case Some(_) | None => Block.OtherBlock
     }
 
   private def toRecord(raw: RawLine): TranscriptRecord =
@@ -144,12 +155,12 @@ object TranscriptCodec {
           textPreview = preview
         )
 
-      case Some("ai-title") => raw.aiTitle.fold(unknown("ai-title"))(TranscriptRecord.Title(_, isCustom = false))
-      case Some("custom-title") =>
-        raw.customTitle.fold(unknown("custom-title"))(TranscriptRecord.Title(_, isCustom = true))
+      case Some("ai-title") => raw.aiTitle.fold(unknown("ai-title"))(TranscriptRecord.AiTitle(_))
+      case Some("custom-title") => raw.customTitle.fold(unknown("custom-title"))(TranscriptRecord.CustomTitle(_))
       case Some("last-prompt") => raw.lastPrompt.fold(unknown("last-prompt"))(TranscriptRecord.LastPrompt(_))
-      case Some("mode") => raw.mode.fold(unknown("mode"))(TranscriptRecord.ModeChange(_))
-      case Some("queue-operation") => raw.operation.fold(unknown("queue-operation"))(TranscriptRecord.QueueOp(_))
+      case Some("mode") => raw.mode.fold(unknown("mode"))(mode => TranscriptRecord.ModeChange(PermissionMode(mode)))
+      case Some("queue-operation") =>
+        raw.operation.flatMap(QueueOperation.from).fold(unknown("queue-operation"))(TranscriptRecord.QueueOp(_))
       case Some(other) => TranscriptRecord.Unknown(other)
       case None => TranscriptRecord.Unknown("<missing>")
     }

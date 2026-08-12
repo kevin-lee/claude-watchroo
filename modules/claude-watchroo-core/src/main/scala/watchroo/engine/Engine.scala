@@ -20,7 +20,7 @@ final case class EngineConfig(
   registryInterval: FiniteDuration,
   staleSeconds: Int,
   contextWindowOverrides: Map[String, Long],
-  timing: Boolean
+  timingMode: TimingMode
 )
 
 /** Pure path-cache update decisions, extracted for property testing. Retention: an entry survives iff its id appears
@@ -41,7 +41,7 @@ object RegistryDiff {
   final case class Decision(toSpawn: List[LiveSessionMeta], toStop: Set[SessionId])
 
   def diff(current: Set[SessionId], registry: List[LiveSessionMeta]): Decision = {
-    val alive    = registry.filter(_.alive)
+    val alive    = registry.filter(_.liveness.isAlive)
     val aliveIds = alive.map(_.sessionId).toSet
     Decision(
       toSpawn = alive.filterNot(meta => current.contains(meta.sessionId)),
@@ -65,8 +65,8 @@ object Engine {
     paths: ClaudePaths,
     bridge: StateBridge
   ): Stream[F, Nothing] = {
-    val isAlive: Pid => F[Boolean] = pid => effectOf[F](PlatformOps.isPidAlive(pid))
-    val timing                     = new Timing[F](cfg.timing)
+    val pidLiveness: Pid => F[Liveness] = pid => effectOf[F](PlatformOps.pidLiveness(pid))
+    val timing                          = new Timing[F](cfg.timingMode)
     Stream
       .eval(
         (
@@ -81,8 +81,10 @@ object Engine {
           val control: Stream[F, Stream[F, Unit]] =
             (Stream.emit(()) ++ Stream.awakeEvery[F](cfg.registryInterval).void)
               .evalMap { _ =>
-                registryTick(cfg, paths, bridge, isAlive, timing, viewsRef, diagRef, watchersRef, pathsRef)
-                  .handleErrorWith(err => addDiagnostic(diagRef, "engine:registry", err).as(List.empty))
+                registryTick(cfg, paths, bridge, pidLiveness, timing, viewsRef, diagRef, watchersRef, pathsRef)
+                  .handleErrorWith(err =>
+                    addDiagnostic(diagRef, Diagnostic.Source("engine:registry"), err).as(List.empty)
+                  )
               }
               .flatMap(Stream.emits)
           control.parJoinUnbounded
@@ -94,7 +96,7 @@ object Engine {
     cfg: EngineConfig,
     paths: ClaudePaths,
     bridge: StateBridge,
-    isAlive: Pid => F[Boolean],
+    pidLiveness: Pid => F[Liveness],
     timing: Timing[F],
     viewsRef: Ref[F, Map[SessionId, SessionView]],
     diagRef: Ref[F, Vector[Diagnostic]],
@@ -103,7 +105,7 @@ object Engine {
   ): F[List[Stream[F, Unit]]] =
     for {
       known    <- pathsRef.get
-      registry <- timing.time("registry.total")(RegistryReader.read(paths, isAlive, known, timing))
+      registry <- timing.time("registry.total")(RegistryReader.read(paths, pidLiveness, known, timing))
       (metas, ds) = registry
       _        <- ds.traverse_(d => appendDiagnostic(diagRef, d))
       watchers <- watchersRef.get
@@ -115,7 +117,7 @@ object Engine {
                        m.get(id).fold(m) { view =>
                          m.updated(
                            id,
-                           view.copy(activity = ActivityStatus.Ended, endedAt = view.endedAt.orElse(Some(now)))
+                           view.copy(activity = ActivityStatus.Ended, endedAt = view.endedAt.orElse(now.some))
                          )
                        }
                      }
@@ -126,7 +128,7 @@ object Engine {
       resolved = metas.map(meta => meta.sessionId -> KnownPaths(meta.slug, meta.transcriptPath, meta.sessionDir)).toMap
       _       <- pathsRef.set(PathsCache.update(known, resolved, viewIds))
       spawned <-
-        decision.toSpawn.traverse(meta => spawnWatcher(cfg, bridge, isAlive, viewsRef, diagRef, watchersRef, meta))
+        decision.toSpawn.traverse(meta => spawnWatcher(cfg, bridge, pidLiveness, viewsRef, diagRef, watchersRef, meta))
       _       <- publish(bridge, viewsRef, diagRef)
     } yield spawned
 
@@ -136,7 +138,7 @@ object Engine {
   private def spawnWatcher[F[*]: {Fx, Async, TimeSource}](
     cfg: EngineConfig,
     bridge: StateBridge,
-    isAlive: Pid => F[Boolean],
+    pidLiveness: Pid => F[Liveness],
     viewsRef: Ref[F, Map[SessionId, SessionView]],
     diagRef: Ref[F, Vector[Diagnostic]],
     watchersRef: Ref[F, Map[SessionId, SignallingRef[F, Boolean]]],
@@ -145,13 +147,13 @@ object Engine {
     SignallingRef[F, Boolean](false).flatMap { halt =>
       watchersRef.update(_.updated(meta.sessionId, halt)).as {
         SessionWatcher
-          .stream(cfg, meta, isAlive)
+          .stream(cfg, meta, pidLiveness)
           .evalMap { update =>
             viewsRef.update(_.updated(update.sessionId, update.view)) *> publish(bridge, viewsRef, diagRef)
           }
           .interruptWhen(halt)
           .handleErrorWith { err =>
-            Stream.eval(addDiagnostic(diagRef, s"watcher:${meta.sessionId.value}", err))
+            Stream.eval(addDiagnostic(diagRef, Diagnostic.Source(s"watcher:${meta.sessionId.value}"), err))
           }
       }
     }
@@ -180,10 +182,13 @@ object Engine {
 
   private def addDiagnostic[F[_]: {Async, TimeSource}](
     diagRef: Ref[F, Vector[Diagnostic]],
-    source: String,
+    source: Diagnostic.Source,
     err: Throwable
   ): F[Unit] =
     TimeSource[F].currentTime().flatMap { now =>
-      appendDiagnostic(diagRef, Diagnostic(now, source, Option(err.getMessage).getOrElse(err.getClass.getName)))
+      appendDiagnostic(
+        diagRef,
+        Diagnostic(now, source, Diagnostic.Message(Option(err.getMessage).getOrElse(err.getClass.getName)))
+      )
     }
 }
