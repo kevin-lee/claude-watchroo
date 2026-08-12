@@ -83,11 +83,11 @@ Status: green = working · cyan = tool running · dim = idle (stale) · blue = s
 - Terminal size (rows and columns) is sampled once at startup and every frame renders at a constant height (that's what keeps the bar pinned and repaints residue-free); resizing mid-run requires a restart.
 - The transcript format is undocumented and drifts between Claude Code versions (built against 2.1.226). Unknown record types are ignored; malformed lines are counted and surfaced as `⚠ parse errors`, never fatal.
 - Verified on macOS. Linux is expected to use the identical file layout but has not yet been verified on a real machine.
-- Dollar cost and rate limits are intentionally out of scope for v1 (see the v2 plan docs under `.ai/2026-08/`): transcripts carry tokens, not cost.
+- Dollar cost and rate limits are intentionally out of scope for v1 (see the v2 plan docs under `.ai/plans/2026-08/`): transcripts carry tokens, not cost.
 - Tests: `sbt test` (hedgehog property + example tests).
 
 ## Roadmap
 
-- **v2-1** — push channels (statusline tap + hooks) for exact cost, rate limits, and instant events: `.ai/2026-08/2026-08-09-0000-v2-1-push-channels.md`
-- **v2-2** — chat-history browser and accurate usage analytics over all past sessions: `.ai/2026-08/2026-08-09-0000-v2-2-history-browser-analytics.md`
+- **v2-1** — push channels (statusline tap + hooks) for exact cost, rate limits, and instant events: `.ai/plans/2026-08/2026-08-09-0000-v2-1-push-channels.md`
+- **v2-2** — chat-history browser and accurate usage analytics over all past sessions: `.ai/plans/2026-08/2026-08-09-0000-v2-2-history-browser-analytics.md`
 - **v3** — GUI reusing the UI-free `core` module
