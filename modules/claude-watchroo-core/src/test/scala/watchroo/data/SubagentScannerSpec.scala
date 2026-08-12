@@ -102,7 +102,7 @@ object SubagentScannerSpec extends Properties {
         List(
           metas ==== Nil,
           diagnostics.map(_.at) ==== List(fixedNow),
-          diagnostics.map(_.source) ==== List("subagent-meta:agent-ccc.meta.json")
+          diagnostics.map(_.source) ==== List(Diagnostic.Source("subagent-meta:agent-ccc.meta.json"))
         )
       )
     }

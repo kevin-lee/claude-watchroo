@@ -23,7 +23,7 @@ object LineBufferSpec extends Properties {
       cutSeeds <- Gen.list(Gen.int(Range.linear(0, 10000)), Range.linear(0, 6)).forAll
     } yield {
       val bytes  = (lines.map(_ + "\n").mkString + partial).getBytes(StandardCharsets.UTF_8)
-      val cuts   = cutSeeds.map(seed => if (bytes.length == 0) 0 else seed % (bytes.length + 1)).sorted.distinct
+      val cuts   = cutSeeds.map(seed => if (bytes.isEmpty) 0 else seed % (bytes.length + 1)).sorted.distinct
       val bounds = (0 :: cuts) ::: List(bytes.length)
       val chunks = bounds.zip(bounds.tail).map { case (from, until) => Chunk.array(bytes, from, until - from) }
 

@@ -25,9 +25,10 @@ enum TranscriptRecord {
     closedToolUses: List[ToolUseId],
     textPreview: Option[String]
   )
-  case Title(value: String, isCustom: Boolean)
+  case AiTitle(value: String)
+  case CustomTitle(value: String)
   case LastPrompt(value: String)
-  case ModeChange(mode: String)
-  case QueueOp(operation: String)
+  case ModeChange(mode: PermissionMode)
+  case QueueOp(operation: QueueOperation)
   case Unknown(recordType: String)
 }

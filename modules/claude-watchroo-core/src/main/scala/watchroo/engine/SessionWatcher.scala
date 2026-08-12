@@ -11,7 +11,7 @@ import watchroo.domain.*
 import java.time.Instant
 import scala.collection.immutable.VectorMap
 
-final case class SubagentView(id: AgentId, meta: SubagentMeta, totals: TokenUsage, active: Boolean)
+final case class SubagentView(id: AgentId, meta: SubagentMeta, totals: TokenUsage, agentActivity: AgentActivity)
 
 final case class SessionView(
   meta: LiveSessionMeta,
@@ -20,9 +20,13 @@ final case class SessionView(
   windowSize: Long,
   subagents: List[SubagentView],
   endedAt: Option[Instant]
-) {
-  def contextPct: Double =
-    stats.lastUsage.fold(0.0)(u => u.contextEstimate.toDouble / windowSize.toDouble)
+)
+
+object SessionView {
+  extension (sessionView: SessionView) {
+    def contextPct: Double =
+      sessionView.stats.lastUsage.fold(0.0)(u => u.contextEstimate.toDouble / sessionView.windowSize.toDouble)
+  }
 }
 
 final case class SessionUpdate(sessionId: SessionId, view: SessionView)
@@ -58,12 +62,14 @@ object SessionWatcher {
   def stream[F[*]: {Fx, Async, TimeSource}](
     cfg: EngineConfig,
     meta: LiveSessionMeta,
-    isAlive: Pid => F[Boolean]
+    pidLiveness: Pid => F[Liveness]
   ): Stream[F, SessionUpdate] = {
-    val timing = new Timing[F](cfg.timing)
+    val timing = new Timing[F](cfg.timingMode)
     Stream
       .awakeEvery[F](cfg.tailInterval)
-      .evalMapAccumulate(WState.initial)((st, _) => timing.time("session.tick")(tick(cfg, meta, isAlive, timing, st)))
+      .evalMapAccumulate(WState.initial)((st, _) =>
+        timing.time("session.tick")(tick(cfg, meta, pidLiveness, timing, st))
+      )
       .map { case (_, update) => update }
   }
 
@@ -80,7 +86,7 @@ object SessionWatcher {
   private def tick[F[*]: {Fx, Async, TimeSource}](
     cfg: EngineConfig,
     meta: LiveSessionMeta,
-    isAlive: Pid => F[Boolean],
+    pidLiveness: Pid => F[Liveness],
     timing: Timing[F],
     st: WState
   ): F[(WState, SessionUpdate)] =
@@ -91,24 +97,27 @@ object SessionWatcher {
                           case (tail, TailEvent.Truncated) => (tail, SessionStats.empty)
                           case (tail, TailEvent.Missing) => (tail, st.stats)
                         }
-      agents2 <-
-        if (st.tick % SubagentScanEveryNTicks == 0L)
+      agents2  <-
+        if (st.tick % SubagentScanEveryNTicks === 0L)
           timing.time("session.refreshAgents")(refreshAgents(meta, timing, st.agents))
         else st.agents.pure[F]
-      alive   <- isAlive(meta.pid)
+      liveness <- pidLiveness(meta.pid)
       maxObserved    = math.max(st.maxObserved, stats2.lastUsage.map(_.contextEstimate).getOrElse(0L))
       windowSize     = StatsFold.windowSizeFor(stats2.lastModel, maxObserved, cfg.contextWindowOverrides)
-      activityStatus = StatsFold.activity(stats2, alive)
+      activityStatus = StatsFold.activity(stats2, liveness)
       subagentViews  = agents2.toList.map {
                          case (id, agent) =>
                            SubagentView(
                              id = id,
                              meta = agent.meta,
                              totals = agent.stats.totals,
-                             active = agent.meta.toolUseId.exists(t => stats2.pendingTools.contains(ToolUseId(t)))
+                             agentActivity =
+                               if (agent.meta.toolUseId.exists(t => stats2.pendingTools.contains(ToolUseId(t))))
+                                 AgentActivity.Active
+                               else AgentActivity.Idle
                            )
                        }
-      view           = SessionView(meta, stats2, activityStatus, windowSize, subagentViews, endedAt = None)
+      view           = SessionView(meta, stats2, activityStatus, windowSize, subagentViews, endedAt = none[Instant])
     } yield (WState(st.tick + 1L, tail2, stats2, maxObserved, agents2), SessionUpdate(meta.sessionId, view))
 
   /** Pure merge of scanned metas into the known-agent map: existing ids keep their state untouched, new ids are

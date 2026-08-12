@@ -41,6 +41,9 @@ object Fixtures {
   val queueDequeue: String =
     """{"type":"queue-operation","operation":"dequeue","timestamp":"2026-08-08T10:00:06.000Z"}"""
 
+  val queueUnknownOperation: String =
+    """{"type":"queue-operation","operation":"reorder","timestamp":"2026-08-08T10:00:06.500Z"}"""
+
   val unknownType: String =
     """{"type":"file-history-snapshot","messageId":"m-1","snapshot":{"foo":1},"isSnapshotUpdate":false}"""
 

@@ -10,7 +10,7 @@ import effectie.instances.ce3.fx.given
 import effectie.time.TimeSource
 import fs2.io.file.{Files, Path}
 import watchroo.data.ClaudePaths
-import watchroo.engine.{Engine, EngineConfig}
+import watchroo.engine.{Engine, EngineConfig, TimingMode}
 
 import scala.concurrent.duration.*
 
@@ -38,7 +38,7 @@ object Main
   private val staleSecondsOpt: Opts[Int] =
     Opts.option[Int]("stale-seconds", "seconds of inactivity before a waiting session renders as idle").withDefault(300)
 
-  private val debugTimingOpt: Opts[Boolean] =
+  private val debugTimingOpt: Opts[TimingMode] =
     Opts
       .flag(
         "debug-timing",
@@ -46,6 +46,7 @@ object Main
         visibility = Visibility.Partial
       )
       .orFalse
+      .map(enabled => if (enabled) TimingMode.Enabled else TimingMode.Disabled)
 
   private val contextWindowOpt: Opts[Map[String, Long]] =
     Opts
@@ -89,7 +90,7 @@ object Main
     registryIntervalMs: Int,
     staleSeconds: Int,
     contextWindowOverrides: Map[String, Long],
-    debugTiming: Boolean,
+    timingMode: TimingMode,
     initialMaskMode: MaskMode
   ): IO[ExitCode] =
     for {
@@ -105,22 +106,22 @@ object Main
             registryInterval = registryIntervalMs.millis,
             staleSeconds = staleSeconds,
             contextWindowOverrides = contextWindowOverrides,
-            timing = debugTiming
+            timingMode = timingMode
           )
           terminalSize.flatMap {
             case (rows, cols) =>
               Engine.resource[IO](cfg, ClaudePaths(root)).use { bridge =>
                 IO.blocking {
-                  val home         = env.get("HOME").filter(_.nonEmpty)
-                  val colorEnabled = !env.contains("NO_COLOR")
-                  val uiConfig     =
+                  val home      = env.get("HOME").filter(_.nonEmpty)
+                  val colorMode = if (env.contains("NO_COLOR")) ColorMode.Disabled else ColorMode.Enabled
+                  val uiConfig  =
                     UiConfig(
                       format.tildify(root.toString, home),
                       staleSeconds,
                       cols,
                       rows,
                       home,
-                      colorEnabled,
+                      colorMode,
                       initialMaskMode
                     )
                   new WatchrooApp(bridge, uiConfig).run(tickIntervalMs = 50, renderIntervalMs = 50)

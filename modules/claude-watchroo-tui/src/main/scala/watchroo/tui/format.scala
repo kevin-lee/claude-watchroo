@@ -1,5 +1,6 @@
 package watchroo.tui
 
+import cats.syntax.all.*
 import watchroo.data.ClaudePaths
 import watchroo.domain.TokenUsage
 
@@ -14,7 +15,7 @@ object format {
 
   private def trimmed(value: Double): String = {
     val rounded = math.round(value * 10.0) / 10.0
-    if (rounded == math.floor(rounded)) rounded.toLong.toString else rounded.toString
+    if (rounded === math.floor(rounded)) rounded.toLong.toString else rounded.toString
   }
 
   def humanDuration(duration: Duration): String = {
@@ -33,7 +34,7 @@ object format {
   /** Renders a path under the home directory with a leading `~`. */
   def tildify(path: String, home: Option[String]): String =
     home.filter(_.nonEmpty).fold(path) { h =>
-      if (path == h) "~"
+      if (path === h) "~"
       else if (path.startsWith(h + "/")) "~" + path.drop(h.length)
       else path
     }
@@ -57,7 +58,7 @@ object format {
     * character becomes `*`.
     */
   def maskSessionId(value: String): String =
-    value.zipWithIndex.map { case (c, i) => if (i < 8 || c == '-') c else '*' }.mkString
+    value.zipWithIndex.map { case (c, i) => if (i < 8 || c === '-') c else '*' }.mkString
 
   /** Replaces every occurrence of the home directory and of its slugified form (per the `~/.claude/projects` dir
     * naming) with `~`.

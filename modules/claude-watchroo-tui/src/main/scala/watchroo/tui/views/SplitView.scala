@@ -1,6 +1,6 @@
 package watchroo.tui.views
 
-import cats.syntax.monoid.*
+import cats.syntax.all.*
 import layoutz.*
 import watchroo.domain.*
 import watchroo.engine.*
@@ -12,6 +12,11 @@ import watchroo.tui.{format, MaskMode, Paint, UiConfig, UiState}
 object SplitView {
 
   private val SpinnerFrames = Vector("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
+
+  private enum ZoomState {
+    case Zoomed
+    case Unzoomed
+  }
 
   final private case class Geometry(paneHeight: Int, leftWidth: Int, rightWidth: Int)
 
@@ -29,14 +34,14 @@ object SplitView {
     val left    = leftPane(state, cfg, paint, geo.leftWidth, geo.paneHeight)
     val right   = DetailView.pane(state.snapshot.sessions.lift(state.selected), state, cfg, geo.rightWidth)
     val content = row(left, vr(geo.paneHeight), right)
-    layout((padBottom(content, geo.paneHeight) :: bar(state, cfg, paint, zoomed = false))*)
+    layout((padBottom(content, geo.paneHeight) :: bar(state, cfg, paint, ZoomState.Unzoomed))*)
   }
 
   def renderZoom(session: SessionView, state: UiState, cfg: UiConfig): Element = {
     val geo     = geometry(state, cfg)
     val paint   = Paint.from(cfg)
-    val content = DetailView.pane(Some(session), state, cfg, cfg.width - 2)
-    layout((padBottom(content, geo.paneHeight) :: bar(state, cfg, paint, zoomed = true))*)
+    val content = DetailView.pane(session.some, state, cfg, cfg.width - 2)
+    layout((padBottom(content, geo.paneHeight) :: bar(state, cfg, paint, ZoomState.Zoomed))*)
   }
 
   private def leftPane(state: UiState, cfg: UiConfig, paint: Paint, width: Int, height: Int): Element = {
@@ -53,9 +58,9 @@ object SplitView {
         val rows: List[Element]    = slice.map {
           case (session, index) =>
             /* Fit first (plain string), paint the whole fitted line after. */
-            val fitted  = listRow(session, index == state.selected, state.frame, width)
+            val fitted  = listRow(session, index === state.selected, state.frame, width)
             val colored = activityPaint(paint, session, state, cfg)(fitted)
-            if (index == state.selected) paint.bold(colored) else colored
+            if (index === state.selected) paint.bold(colored) else colored
         }
         val withUp = if (before > 0) rows.updated(0, paint.dim(fitCell(s"↑ $before more", width))) else rows
         if (after > 0) withUp.updated(withUp.size - 1, paint.dim(fitCell(s"↓ $after more", width))) else withUp
@@ -104,11 +109,14 @@ object SplitView {
     fitted.mkString("\n")
   }
 
-  private def bar(state: UiState, cfg: UiConfig, paint: Paint, zoomed: Boolean): List[Element] = {
+  private def bar(state: UiState, cfg: UiConfig, paint: Paint, zoomState: ZoomState): List[Element] = {
     val sessions   = state.snapshot.sessions
-    val live       = sessions.count(_.activity != ActivityStatus.Ended)
+    val live       = sessions.count(_.activity =!= ActivityStatus.Ended)
     val totals     = sessions.map(_.stats.totals).foldLeft(TokenUsage.empty)(_ |+| _)
-    val nav        = if (zoomed) "↑/↓ move · Esc back · ? help · q quit" else "↑/↓ move · Enter zoom · ? help · q quit"
+    val nav        = zoomState match {
+      case ZoomState.Zoomed => "↑/↓ move · Esc back · ? help · q quit"
+      case ZoomState.Unzoomed => "↑/↓ move · Enter zoom · ? help · q quit"
+    }
     val maskText   = state.maskMode match {
       case MaskMode.ShowAll => ""
       case MaskMode.MaskSessionId => "mask: id · "
